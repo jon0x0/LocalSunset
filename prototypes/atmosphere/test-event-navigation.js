@@ -3,6 +3,12 @@ const hour=3600000,day=86400000,start=Date.parse('2026-11-21T07:00Z');
 function prediction(date){const t=Date.parse(date+'T07:00Z');return {date,terrain:{},timeline:[{t},{t:t+day-1}],sunrise:{t:t+7*hour},sunset:{t:t+17*hour}};}
 const events=p=>['sunrise','sunset'].map(mode=>({key:'astro',mode,prediction:p,t:p[mode].t}));
 (async()=>{
+ const near=[{mode:'sunrise',t:start+7*hour},{mode:'sunset',t:start+17*hour}];
+ for(const offset of [-2,-1,0,1,2])assert.equal(N.nearbyMode(near,start+(7+offset)*hour),'sunrise');
+ assert.equal(N.nearbyMode(near,start+19*hour),'sunset');
+ assert.equal(N.nearbyMode(near,start+10*hour),null);
+ assert.equal(N.nearbyMode([{mode:'sunrise',t:null}],start),null);
+
  const search=(anchor,direction)=>N.find({date:'2026-11-21',anchor,direction,eventsForDay:date=>events(prediction(date))});
  assert.equal((await search(start+9*hour,1)).mode,'sunset');
  let e=await search(start+20*hour,1);assert.equal(e.date,'2026-11-22');assert.equal(e.mode,'sunrise');

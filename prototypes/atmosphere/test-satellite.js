@@ -36,3 +36,37 @@ const clear={...edge,cells:edge.cells.map(()=>[0,null,null])};
 assert.equal(G.lookup(clear,40,-105.5,2200,1,90,1),null,'outside downloaded region is unknown, not clear');
 assert.equal(G.lookup(clear,40,-105.5,2200,90,90,1).cover,0,'known clear overhead stays clear');
 console.log('Near-cloud occlusion, thin overhead layers and unknown distant coverage passed');
+
+// Sunlight may be blocked before a clear-atmosphere color maximum.
+const region={bounds:[-115,30,-95,50],width:81,height:81,cells:Array.from({length:81*81},()=>[0,null,null])};
+assert.equal(G.illumination(region,40,-105,4000,20,90,1),1,'clear sunlight path');
+const bank={...region,cells:region.cells.map(()=>[1,6000,8])};
+assert.ok(G.illumination(bank,40,-105,4000,20,90,1)<.001,'overlying cloud extinguishes direct light');
+assert.equal(G.illumination({...region,cells:region.cells.map(()=>[null,null,null])},40,-105,4000,20,90,1),null,'unknown is not clear');
+assert.equal(G.illumination(region,40,-105,1000,-10,90,1),0,'Earth blocks subhorizon ray');
+assert.equal(G.illumination(region,40,-105,4000,20,90,0),null);
+const hit=G.lookup(bank,40,-105,2000,90,90,1,null,null,true);
+assert.equal(hit.base,5000);assert.ok(Number.isFinite(hit.lat)&&Number.isFinite(hit.lon));
+const P=require('./peak-analysis.js');
+const curve=[{t:0,potential:50},{t:180000,potential:65},{t:1500000,potential:90}];
+const blocked=curve.map((s,i)=>({...s,potential:s.potential*(i?G.illumination(bank,40,-105,4000,20,90,1):1)}));
+assert.equal(P.peak(curve).t,1500000);assert.equal(P.peak(blocked).t,0,'blocking moves the maximum earlier without a clock offset');
+console.log('Sunlight extinction, Earth shadow, unknown coverage and early-peak regression passed');
+
+// Exercise the actual graph builder: observed clouds must affect the chosen peak.
+const fs=require('node:fs'),vm=require('node:vm');
+const ui=fs.readFileSync(__dirname+'/candidate-ui.js','utf8');
+const center=3600000,prediction={timeline:[{t:0},{t:7200000}],terrain:{observer_m:2000,disabled:true}};
+const fields={candidateUseWeather:{checked:true}};
+const context={Number,Math,Date,JSON,analysis:null,analysisKey:'',skyKey:'',renderedKey:'site',TerrainOption:{enabled:false},optics:()=>({}),aod:()=>.12,$:id=>fields[id],weatherSite:'site',weatherFetchedAt:1,weatherData:null,SatelliteClouds:{revision:1},site:()=>({lat:40,lon:-105}),Astronomy:{Observer:function(){},SearchRiseSet:()=>({date:new Date(center)})},result:prediction,geometry:()=>({alt:0,az:90}),horizon:()=>0,GlowModel:{radiance:()=>[1,0,0],metrics:rgb=>({potential:rgb[0]})},PeakAnalysis:P};
+let observedCalls=0;
+context.clouds=(rgb,alt,az,t,sunAlt,observed,enhanced,usage)=>{assert.equal(observed,true);observedCalls++;usage.satellite++;return [t<center?50:1,0,0];};
+vm.createContext(context);vm.runInContext(ui.slice(ui.indexOf(' function analyzePrediction'),ui.indexOf(' // Countdown focus')),context);
+const measured=context.analyzePrediction(prediction,'sunrise');
+assert.ok(measured.peak.t<center);assert.equal(measured.satelliteSamples,121);assert.equal(observedCalls,363);
+context.analyzePrediction(prediction,'sunrise');assert.equal(observedCalls,363,'graph cache retained');
+context.SatelliteClouds.revision++;context.analyzePrediction(prediction,'sunrise');assert.equal(observedCalls,726,'new imagery invalidates peak cache');
+console.log('Actual graph satellite lighting, earlier maximum and imagery refresh integration passed');
+
+// The receiving cloud is lit from its sun-facing surface, not through its own depth.
+assert.equal(G.illumination(bank,40,-105,6010,20,90,1),1,'cloud top sees clear sunlight above the layer');

@@ -11,5 +11,8 @@
    date=shiftDate(date,direction);
   }return null;
  }
- const api={adjacent,shiftDate,find};root.EventNavigation=api;if(typeof module!=='undefined')module.exports=api;
+ function nearbyMode(events,now,radius=2*60*60*1000){
+  return events.filter(e=>Number.isFinite(e.t)&&Math.abs(e.t-now)<=radius).sort((a,b)=>Math.abs(a.t-now)-Math.abs(b.t-now))[0]?.mode||null;
+ }
+ const api={adjacent,shiftDate,find,nearbyMode};root.EventNavigation=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

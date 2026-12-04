@@ -21,6 +21,15 @@ class Handler(SimpleHTTPRequestHandler):
   super().end_headers()
  def do_GET(self):
   route=urlsplit(self.path)
+  if route.path=='/smoke-forecast':
+   try:
+    from smoke_data import retrieve
+    q=parse_qs(route.query);data=retrieve(float(q['lat'][0]),float(q['lon'][0]))
+    payload=json.dumps(data,allow_nan=False).encode();code=200
+   except Exception:
+    payload=json.dumps({'error':'NASA aerosol forecast unavailable'}).encode();code=503
+   self.send_response(code);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(payload)
+   return
   if route.path=='/satellite-region':
    try:
     q=parse_qs(route.query);lat=round(float(q['lat'][0]),2);lon=round(float(q['lon'][0]),2)

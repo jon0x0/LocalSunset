@@ -11,17 +11,28 @@ function syncTerrainVisibility(){
 }
 const CandidateAtmosphere=(()=>{
  let analysis=null,analysisKey='',skyKey='',skyImage=null,weatherData=null,weatherSite='',gesture=null,scheduled=false;
- const compassStrip=document.createElement('div');compassStrip.className='sky-bearing-strip';compassStrip.setAttribute('aria-label','Compass bearings across the scenery; true north');document.querySelector('.scene').append(compassStrip);
+ const compassStrip=document.createElement('div');compassStrip.className='sky-bearing-strip';compassStrip.setAttribute('aria-label','Compass bearings across the scenery; true north');document.querySelector('.scene').after(compassStrip);
  const centerBearing=document.createElement('span');centerBearing.className='sky-center-bearing';compassStrip.append(centerBearing);
  const compassMarks=Array.from({length:16},(_,i)=>{const mark=document.createElement('span');mark.className=i%2?'bearing-minor':'bearing-major';mark.textContent=i%2?'':['N','NE','E','SE','S','SW','W','NW'][i/2];compassStrip.append(mark);return mark;});
  function drawCompass(focus,fov){
   const projector=document.body.classList.contains('projector'),status=document.querySelector(projector?'.projector-hud':'.sky-status-strip');
-  compassStrip.style.bottom=(status&&getComputedStyle(status).display!=='none'?status.offsetHeight:0)+'px';
-  const controls=document.querySelector('.sky-gesture-buttons'),mobile=matchMedia('(max-width:760px), (max-width:1100px) and (max-height:540px)').matches,parent=projector?document.querySelector('.scene'):document.querySelector(mobile?'.compact-dock':'.sky-status-geometry');if(controls.parentNode!==parent){if(mobile&&!projector)parent.prepend(controls);else parent.append(controls);}controls.style.bottom=(parseFloat(compassStrip.style.bottom)+32)+'px';
+  const statusHeight=status&&getComputedStyle(status).display!=='none'?status.offsetHeight:0;
+  const controls=document.querySelector('.sky-gesture-buttons'),mobile=document.body.classList.contains('sky-expanded')||matchMedia('(max-width:760px), (max-width:1100px) and (max-height:540px)').matches;
+  const parent=projector?document.querySelector('.scene'):document.querySelector(mobile?'.compact-dock':'.sky-status-geometry');
+  if(controls.parentNode!==parent){if(mobile&&!projector)parent.prepend(controls);else parent.append(controls);}
+  controls.style.bottom=(statusHeight+32)+'px';
+  if(mobile&&!projector){
+   if(compassStrip.previousElementSibling!==controls)controls.after(compassStrip);
+   const swipe=document.querySelector('.time-scrubber');if(swipe&&swipe.previousElementSibling!==compassStrip)compassStrip.after(swipe);
+  }else{
+   // Desktop buttons stay in the status overlay; bearings get a separate full-width row.
+   const scene=document.querySelector('.scene');if(compassStrip.previousElementSibling!==scene)scene.after(compassStrip);
+   const swipe=document.querySelector('.time-scrubber');if(swipe&&swipe.previousElementSibling!==compassStrip)compassStrip.after(swipe);
+  }
   centerBearing.textContent=((focus%360+360)%360).toFixed(1)+'°';
   compassMarks.forEach((mark,i)=>{const delta=((i*22.5-focus+540)%360)-180,x=50+delta/fov*100;mark.hidden=x<1||x>99;mark.style.left=x+'%';});
  }
- const aod=()=>Math.max(0,Math.min(3,Number($('candidateAod').value)||0));
+ const aod=(t=currentTime)=>{const p=site(),v=typeof SmokeForecast!=='undefined'?SmokeForecast.value(t,p):null;return v?v.total:Math.max(0,Math.min(3,Number($('candidateAod').value)||0));};
  // Keep the user's visual comparison choices across reloads.
  const spectralPreference='localsunset.atmosphere.candidate.spectral';
  try{const saved=JSON.parse(localStorage.getItem(spectralPreference)||'null');$('spectralEnabled').checked=saved?saved.enabled!==false:true;if(saved&&Number.isFinite(saved.ozoneDU))$('ozoneDU').value=Math.max(0,Math.min(600,saved.ozoneDU));}catch(e){}
@@ -33,7 +44,7 @@ const CandidateAtmosphere=(()=>{
  let weatherMemo=null,weatherMemoKey='';
  function weather(t){const p=site(),key=[t,weatherSite,weatherFetchedAt,$('candidateUseWeather').checked,p.lat,p.lon].join('|');if(key!==weatherMemoKey){weatherMemoKey=key;weatherMemo=$('candidateUseWeather').checked&&weatherSite===p.lat+','+p.lon?GlowModel.weatherAt(weatherData,t):null;}return weatherMemo;}
  function clouds(rgb,alt,az,t,sunAlt,observed=false,enhanced=true,usage=null){
-  if(observed&&typeof SatelliteClouds!=='undefined'){const p=site(),r=SatelliteClouds.shade(rgb,alt,az,t,sunAlt,p.lat,p.lon,result.terrain.observer_m,aod(),optics());if(r){if(usage)usage.satellite++;return r;}}
+  if(observed&&typeof SatelliteClouds!=='undefined'){const p=site(),r=SatelliteClouds.shade(rgb,alt,az,t,sunAlt,p.lat,p.lon,result.terrain.observer_m,aod(t),optics());if(r){if(usage)usage.satellite++;return r;}}
   const w=weather(t);if(!w){if(usage)usage.clear++;return rgb;}if(usage)usage.forecast++;
   let out=rgb.slice();
   for(const [amount,height,opacity] of [[w.high,10,.4],[w.mid,5,.6],[w.low,2,.85]]){
@@ -42,14 +53,14 @@ const CandidateAtmosphere=(()=>{
    const overcast=Math.max(0,Math.min(1,(amount-90)/10));
    const mask=Math.max(0,Math.min(1,(amount/100-(pattern*.45+.5))*8+.5))*(opacity+(.98-opacity)*overcast);
    const dip=Math.acos(6371/(6371+height))*180/Math.PI,lit=Math.max(0,Math.min(1,(sunAlt+dip+1)/3)),warm=Math.exp(-Math.pow((sunAlt+1)/5,2));
-   const lighting=enhanced&&optics().spectral?SpectralSky.cloudLight(sunAlt,height*1000,aod(),optics()):null;
+   const lighting=enhanced&&optics().spectral?SpectralSky.cloudLight(sunAlt,height*1000,aod(t),optics()):null;
    out=out.map((v,i)=>v*(1-mask)+mask*(lighting?lighting[i]:(.004+lit*[.2,.15,.1][i]*(1+warm*[.8,-.1,-.6][i]))));
   }return out;
  }
  function horizon(az){const p=((az%360+360)%360)/360*result.terrain.horizon.length,i=Math.floor(p);return result.terrain.horizon[i]*(1-(p-i))+result.terrain.horizon[(i+1)%result.terrain.horizon.length]*(p-i);}
  function analyzePrediction(prediction,mode){
   if(!prediction||!renderedKey)return null;
-  const key=[TerrainOption.enabled,renderedKey,prediction.timeline[0].t,mode,JSON.stringify(optics()),aod(),$('candidateUseWeather').checked,weatherSite,weatherData&&weatherData.hourly.time[0]].join('|');
+  const key=[typeof SmokeForecast==='undefined'?0:SmokeForecast.revision,TerrainOption.enabled,renderedKey,prediction.timeline[0].t,mode,JSON.stringify(optics()),aod(),$('candidateUseWeather').checked,weatherSite,weatherFetchedAt,weatherData&&weatherData.hourly.time[0],typeof SatelliteClouds==='undefined'?0:SatelliteClouds.revision].join('|');
   if(key===analysisKey)return analysis;
   analysisKey=key;skyKey='';
   const p=site(),o=new Astronomy.Observer(p.lat,p.lon,prediction.terrain.observer_m),start=prediction.timeline[0].t,end=prediction.timeline.at(-1).t;
@@ -57,15 +68,16 @@ const CandidateAtmosphere=(()=>{
   const astro=event&&event.date.getTime()<end?event.date.getTime():null;
   const contact=!prediction.terrain.disabled&&TerrainOption.enabled&&prediction[mode]?Date.parse(prediction[mode].utc):null,center=astro??contact;
   if(center===null){analysis={samples:[],astro,contact,peak:null};return analysis;}
-  const samples=[];
+  const samples=[];let satelliteSamples=0;
   for(let t=Math.max(start,center-3600000);t<=Math.min(end,center+3600000);t+=60000){
-   const s=geometry(t),rgb=[0,0,0];
+   const s=geometry(t),rgb=[0,0,0],usage={satellite:0,forecast:0,clear:0};
    // Average three visible sky directions; avoid selecting a mountain as sky.
-   for(const offset of [-20,0,20]){const az=s.az+offset,alt=Math.min(80,Math.max(6,horizon(az)+2)),r=clouds(GlowModel.radiance(alt,offset,s.alt,aod(),result.terrain.observer_m),alt,az,t,s.alt,false,false);for(let i=0;i<3;i++)rgb[i]+=r[i]/3;}
-   samples.push({t,rgb,...GlowModel.metrics(rgb)});
+   for(const offset of [-20,0,20]){const az=s.az+offset,alt=Math.min(80,Math.max(6,horizon(az)+2)),r=clouds(GlowModel.radiance(alt,offset,s.alt,aod(t),result.terrain.observer_m),alt,az,t,s.alt,true,true,usage);for(let i=0;i<3;i++)rgb[i]+=r[i]/3;}
+   if(usage.satellite) satelliteSamples++;
+   samples.push({t,rgb,cloudSource:usage.satellite===3?'satellite':usage.satellite?'mixed':usage.forecast?'forecast':'clear',...GlowModel.metrics(rgb)});
   }
   const peak=PeakAnalysis.peak(samples);
-  analysis={samples,astro,contact,peak};return analysis;
+  analysis={samples,astro,contact,peak,satelliteSamples};return analysis;
  }
  // Countdown focus may refer to another day while the live sky stays on today's clock.
  let navigationFocus=null,navigationBusy=false,navigationWorker=null,dayCache=new Map(),dayTerrain=null;
@@ -177,7 +189,7 @@ const CandidateAtmosphere=(()=>{
   $('projectionNote').textContent=timing.event?stamp(timing.event.t)+' · '+result.timezone:'No remaining milestones on the selected date.';
   $('projectorBestWindow').textContent='Recommended '+mode+' viewing window: '+(window?stamp(window[0])+' – '+stamp(window[1]):'Unavailable');
  }
- function refresh(){if(result&&renderedKey&&typeof SatelliteClouds!=='undefined'){const p=JSON.parse(renderedKey);SatelliteClouds.update(realTimeView?Date.now():currentTime,p.lat,p.lon);}ensureWeather();syncSkyMode();refreshCloudEstimate();
+ function refresh(){if(typeof SmokeForecast!=='undefined'&&renderedKey)SmokeForecast.update(site(),realTimeView?Date.now():currentTime);if(result&&renderedKey&&typeof SatelliteClouds!=='undefined'){const p=JSON.parse(renderedKey);SatelliteClouds.update(realTimeView?Date.now():currentTime,p.lat,p.lon);}ensureWeather();syncSkyMode();refreshCloudEstimate();
   const a=buildAnalysis();if(!a)return;
   const mode=$('eventMode').value;$('astroLabel').textContent='Astronomical '+mode;$('contactLabel').textContent='Terrain '+mode;
   $('astroTime').textContent=stamp(a.astro);$('contactTime').textContent=stamp(a.contact);
@@ -192,7 +204,7 @@ const CandidateAtmosphere=(()=>{
   $('colorWindow').textContent=a.peak?stamp(window[0])+' – '+stamp(window[1]):'No recommended window';
   const s=a.samples;$('colorTime').disabled=!s.length;$('colorTime').max=Math.max(0,s.length-1);
   if(s.length){$('colorTime').value=Math.max(0,Math.min(s.length-1,Math.round((currentTime-s[0].t)/60000)));$('colorTimeLabel').textContent=stamp(currentTime)+' · '+result.timezone+' · '+stamp(s[0].t)+'–'+stamp(s.at(-1).t)+' event timeline';}
-  $('colorNote').textContent=($('atmosphereEnabled').checked?'Modeled atmosphere':'Production sky rendering')+' · '+(weather(currentTime)?'local cloud estimate':'no live weather')+'. Graph uses the atmospheric model even in production sky mode. Recommended window: peak ±'+padding()+' min, clipped to the sampled range. Peak is uncalibrated.'+(optics().spectral?' Spectral twilight affects the sky view; graph/peak retain the original RGB model.':'')+(a.peak&&(a.peak===s[0]||a.peak===s.at(-1))?' Peak reaches the sampled boundary; timing may lie outside this range.':'');
+  $('colorNote').textContent=($('atmosphereEnabled').checked?'Modeled atmosphere':'Production sky rendering')+' · '+(weather(currentTime)?'local cloud estimate':'no live weather')+'. '+(a.satelliteSamples?'Satellite cloud lighting and sunlight blocking applied at '+a.satelliteSamples+'/'+s.length+' sample times; remaining times/directions use forecast or clear atmosphere. Unknown sunlight paths retain estimated cloud lighting.':'No matching satellite lighting coverage; curve uses forecast or clear atmosphere.')+' Graph uses the atmospheric model even in production sky mode. Recommended window: peak ±'+padding()+' min, clipped to the sampled range. Peak is uncalibrated.'+(optics().spectral?' Spectral twilight affects the sky view; graph/peak retain the original RGB model.':'')+(a.peak&&(a.peak===s[0]||a.peak===s.at(-1))?' Peak reaches the sampled boundary; timing may lie outside this range.':'');
   const show=$('showColorComponents').checked;$('colorComponents').hidden=!show;
   if(show&&s.length){const nearest=s.reduce((a,b)=>Math.abs(a.t-currentTime)<=Math.abs(b.t-currentTime)?a:b),warm=s.reduce((a,b)=>a.warmStrength>=b.warmStrength?a:b);$('componentReadout').textContent='At '+stamp(nearest.t)+': colorfulness '+nearest.colorfulness.toFixed(0)+'/100 · warm strength '+nearest.warmStrength.toFixed(0)+'/100. '+(warm.warmStrength>=1?'Warm-strength maximum: '+stamp(warm.t)+'.':'No appreciable warm-color strength in this interval.');}
   $('skyTimeBadge').textContent=stamp(currentTime)+' · '+result.timezone;
@@ -297,17 +309,38 @@ const CandidateAtmosphere=(()=>{
   else{$('candidateWeatherStatus').textContent='Local cloud estimate enabled · automatic updates active.';weatherRetries.clear();}
   invalidate();draw();refresh();
  };
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)ensureWeather();});
+ let returnEventPending=true,returnEventBusy=false;
+ function selectReturnEvent(){returnEventPending=true;return applyReturnEvent();}
+ async function applyReturnEvent(){
+  if(!returnEventPending||returnEventBusy)return;
+  if(!result||!renderedKey||calculationPending||resultDirty||navigationBusy||remoteApplying||followsRemoteDisplay)return;
+  const source=result,mode=$('eventMode').value,now=Date.now(),date=IdleMode.localDay(now,result.timezone);
+  returnEventBusy=true;
+  try{
+   const prediction=await predictionForDay(date);
+   if(!returnEventPending||result!==source||$('eventMode').value!==mode||document.hidden||calculationPending||resultDirty)return;
+   const p=site(),observer=new Astronomy.Observer(p.lat,p.lon,prediction.terrain.observer_m),start=prediction.timeline[0].t,end=prediction.timeline.at(-1).t;
+   const events=['sunrise','sunset'].map(mode=>{const e=Astronomy.SearchRiseSet('Sun',observer,mode==='sunrise'?1:-1,new Date(start),(end-start)/86400000);return {mode,t:e&&e.date.getTime()<end?e.date.getTime():null};});
+   const selected=EventNavigation.nearbyMode(events,now);returnEventPending=false;if(!selected)return;
+   navigationFocus=null;countdownSelection=null;$('eventMode').value=selected;
+   previewPrediction(prediction,now);enableLiveSky();syncEventControls();invalidate();draw();refresh();persistScene();persistView();
+  }catch(error){returnEventPending=false;/* Retain the current view if today's events are unavailable. */}
+  finally{returnEventBusy=false;}
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){selectReturnEvent();ensureWeather();}});
+ window.addEventListener('pageshow',()=>selectReturnEvent());
+ $('eventMode').addEventListener('change',()=>{returnEventPending=false;});
+ setInterval(()=>{if(returnEventPending&&!document.hidden)applyReturnEvent();},500);
  // Keep the graph cursor synced to playback, wheel, clocks and saved views.
  setInterval(requestRefresh,1000);
- return {weatherAt:weather,precipitationText,imageInfo:()=>({frame:lastFrameHealth,selectedTime:realTimeView?Date.now():currentTime,realtime:realTimeView,atmosphere:$('atmosphereEnabled').checked,rendering:!!skyPending,workerFailed:skyWorkerFailed}),diagnostics:()=>({...lastFrameHealth,selectedTime:currentTime,realtime:realTimeView,loading:typeof SatelliteClouds!=='undefined'&&SatelliteClouds.updating}),renderSky,invalidate,refresh,buildAnalysis,refreshProjector,drawCompass,jumpMilestone};
+ return {selectReturnEvent,weatherAt:weather,precipitationText,imageInfo:()=>({frame:lastFrameHealth,selectedTime:realTimeView?Date.now():currentTime,realtime:realTimeView,atmosphere:$('atmosphereEnabled').checked,rendering:!!skyPending,workerFailed:skyWorkerFailed}),diagnostics:()=>({...lastFrameHealth,selectedTime:currentTime,realtime:realTimeView,loading:typeof SatelliteClouds!=='undefined'&&SatelliteClouds.updating}),renderSky,invalidate,refresh,buildAnalysis,refreshProjector,drawCompass,jumpMilestone};
 })();
 
 async function initializeCandidate(){
  if(document.body.dataset.browserEdition==='false'&&controllerPage){try{const state=await api('/api/display-config');if(state.config){followsRemoteDisplay=true;lastDisplayRevision=0;await applyRemoteDisplay(state);await followHDMIView();CandidateAtmosphere.refresh();return;}}catch(error){status('Shared scene unavailable: '+error.message);}}
  if(!result&&terrainSelectionRestored){if(realtimeRequested)await calculateToday();else await calculateCurrent();CandidateAtmosphere.refresh();return;}
  if(!TerrainOption.enabled&&!result){if(!$('lat').value){$('lat').value=39.6888;$('lon').value=-105.156;$('height').value=2;$('date').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());currentName=displayedName='ZIP 80228 · approximate area center';}await calculateCurrent();CandidateAtmosphere.refresh();return;}
- if(result){CandidateAtmosphere.invalidate();draw();CandidateAtmosphere.refresh();calculateCurrent();return;}
+ if(result){CandidateAtmosphere.invalidate();draw();CandidateAtmosphere.refresh();await calculateCurrent();return;}
  try{
   const r=await fetch('../terrain-80228.json');if(!r.ok)throw Error('Default terrain unavailable');const fixture=await r.json();
   for(const [key,value] of Object.entries({lat:fixture.lat,lon:fixture.lon,height:fixture.height,radius:60,zoom:10,source:'global'}))$(key).value=value;
@@ -325,4 +358,4 @@ $('candidateTerrainEnabled').onchange=async()=>{
  else {try{const input=calculationInput();if(result&&renderedKey){const prior=JSON.parse(renderedKey);if(prior.lat===input.lat&&prior.lon===input.lon)TerrainOption.remember(input,result.terrain);}await TerrainOption.resolveGround(input);result=TerrainOption.calculate(input);renderedKey=JSON.stringify(input);displayedName=currentName;resultDirty=false;showResult(true);updatePlaceTitle();persistScene();status('Surrounding terrain disabled. Ground elevation retained; unobstructed sky calculated.');}catch(e){status(e.message);}}
  CandidateAtmosphere.invalidate();syncTerrainVisibility();draw();CandidateAtmosphere.refresh();
 };
-syncTerrainVisibility();initializeCandidate();
+syncTerrainVisibility();initializeCandidate().then(()=>CandidateAtmosphere.selectReturnEvent());

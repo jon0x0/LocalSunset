@@ -13,6 +13,7 @@ deployment-backup/
 
 # Private local state and release artifacts
 .local-private/
+raspibackup/
 .codex*/
 .agents/
 .git-worktrees/

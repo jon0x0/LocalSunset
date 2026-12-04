@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {at,significant}=require('./smoke-forecast.js');
+const d={time:[1000,4000],totexttau:[.1,.7],brexttau:[.02,.2]};
+assert(Math.abs(at(d,2500).total-.4)<1e-12);
+assert.equal(at(d,1000).smoke,.02);
+assert.equal(at(d,4000).total,.7);
+assert.equal(at(d,999),null);assert.equal(at(d,4001),null);
+assert.equal(at({...d,totexttau:[null,.7]},2500),null);
+assert.equal(at({...d,totexttau:[.1,null]},1000).total,.1);
+assert.equal(at(null,1000),null);
+assert.equal(significant({smoke:.1}),true);
+assert.equal(significant({smoke:.099}),false);
+assert.equal(significant({smoke:null}),false);
+console.log('NASA aerosol interpolation, missing-data and coverage checks passed');

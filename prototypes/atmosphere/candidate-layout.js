@@ -8,7 +8,6 @@
  function revealSkyRecovery(){if(!document.body.classList.contains('sky-only'))return;if(lastSkyButtonRect){recoverSky.style.left=lastSkyButtonRect.left+'px';recoverSky.style.top=lastSkyButtonRect.top+'px';recoverSky.style.right='auto';}document.body.classList.add('sky-controls-awake');clearTimeout(recoveryTimer);recoveryTimer=setTimeout(()=>{if(recoverSky.matches(':focus-visible'))return;document.body.classList.remove('sky-controls-awake');},3000);}
  document.addEventListener('pointermove',revealSkyRecovery,{passive:true});
  document.addEventListener('pointerdown',()=>{rememberSkyButton();revealSkyRecovery();},{capture:true,passive:true});
- new MutationObserver(()=>{if(document.body.classList.contains('sky-only')){if(!recoverSky.dataset.active){recoverSky.dataset.active='true';revealSkyRecovery();}}else{delete recoverSky.dataset.active;document.body.classList.remove('sky-controls-awake');clearTimeout(recoveryTimer);rememberSkyButton();}}).observe(document.body,{attributes:true,attributeFilter:['class']});
  window.addEventListener('resize',()=>{lastSkyButtonRect=null;recoverSky.style.left='';recoverSky.style.top='';recoverSky.style.right='';rememberSkyButton();revealSkyRecovery();});
  let previousSkyOnly=document.body.classList.contains('sky-only');new MutationObserver(()=>{const skyOnly=document.body.classList.contains('sky-only');if(skyOnly===previousSkyOnly)return;previousSkyOnly=skyOnly;if(skyOnly)revealSkyRecovery();else{clearTimeout(recoveryTimer);document.body.classList.remove('sky-controls-awake');rememberSkyButton();}}).observe(document.body,{attributes:true,attributeFilter:['class']});
  rememberSkyButton();revealSkyRecovery();
@@ -45,8 +44,33 @@
  const geometry=document.createElement('div');geometry.className='sky-status-geometry';geometry.append(document.getElementById('compass'),scene.querySelector('.scene-bottom'));skyStatus.append(geometry);scene.append(skyStatus);
  const sidebar=document.querySelector('aside'),drawer=document.createElement('details');drawer.id='candidateLocations';drawer.innerHTML='<summary>Location, saved places & terrain <span>⌄</span></summary>';
  sidebar.before(drawer);drawer.append(sidebar);
- const wide=matchMedia('(min-width: 761px) and (min-height: 541px), (min-width: 1101px)');function placeLocationControls(){drawer.open=wide.matches;if(wide.matches)document.body.insertBefore(drawer,main);else (document.querySelector('.sky-resize-bar')||scene).after(drawer);}placeLocationControls();wide.addEventListener('change',placeLocationControls);
+ const wide=matchMedia('(min-width: 761px) and (min-height: 541px), (min-width: 1101px)');function placeLocationControls(){drawer.open=wide.matches;if(wide.matches)document.body.insertBefore(drawer,main);else main.append(drawer);}placeLocationControls();wide.addEventListener('change',placeLocationControls);
  function placeEventTable(){if(wide.matches)skyStatus.insertBefore(eventTable,geometry);else transport.after(eventTable);}placeEventTable();wide.addEventListener('change',placeEventTable);
+ const navigation=document.createElement('div');navigation.className='sky-navigation';
+ const eventMode=document.getElementById('eventMode'),modeLabel=document.createElement('label');modeLabel.textContent='Event ';
+ const mode=document.createElement('select');mode.setAttribute('aria-label','Sunrise or sunset');mode.innerHTML='<option value="sunrise">Sunrise</option><option value="sunset">Sunset</option>';modeLabel.append(mode);
+ mode.onchange=()=>{eventMode.value=mode.value;eventMode.dispatchEvent(new Event('change',{bubbles:true}));};
+ const fovLabel=document.createElement('label');fovLabel.className='sky-fov-control';fovLabel.textContent='Field of view ';
+ const fov=document.createElement('input');fov.type='range';fov.min=30;fov.max=120;fov.step=1;fov.setAttribute('aria-label','Field of view');const fovValue=document.createElement('output');fovLabel.append(fov,fovValue);
+ const originalFov=document.getElementById('projectorFov');
+ for(const name of ['input','change'])fov.addEventListener(name,()=>{originalFov.value=fov.value;originalFov.dispatchEvent(new Event(name,{bubbles:true}));});
+ const expand=document.createElement('button');expand.type='button';expand.id='skyFullscreenToggle';expand.textContent='Fullscreen';expand.title='Expand sky with navigation controls';expand.setAttribute('aria-pressed','false');
+ let fullscreenControlsHome=null;
+ const redrawExpanded=()=>requestAnimationFrame(()=>draw());
+ function leaveExpanded(){document.body.classList.remove('sky-expanded');if(fullscreenControlsHome){fullscreenControlsHome.append(gestureButtons);fullscreenControlsHome=null;}expand.textContent='Fullscreen';expand.setAttribute('aria-pressed','false');expand.focus({preventScroll:true});redrawExpanded();}
+ expand.onclick=()=>{
+  if(document.body.classList.contains('sky-expanded')){leaveExpanded();if(document.fullscreenElement===workbench)document.exitFullscreen().catch(()=>{});return;}
+  drawer.open=false;document.body.classList.add('sky-expanded');expand.textContent='Exit fullscreen';expand.setAttribute('aria-pressed','true');
+  // Move the controls immediately, including before terrain/sky data is ready.
+  // Never wait for the browser's fullscreen promise to display the expanded UI.
+  fullscreenControlsHome=gestureButtons.parentNode;dock.append(gestureButtons);redrawExpanded();
+  try{workbench.requestFullscreen?.().then(redrawExpanded,redrawExpanded);}catch(e){/* Expanded layout remains usable if native fullscreen is unavailable. */}
+ };
+ document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)leaveExpanded();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('sky-expanded')){leaveExpanded();if(document.fullscreenElement===workbench)document.exitFullscreen().catch(()=>{});}});
+ navigation.append(modeLabel,fovLabel);dock.prepend(navigation);gestureButtons.append(expand);
+ function syncNavigation(){if(document.activeElement!==mode)mode.value=eventMode.value;if(document.activeElement!==fov)fov.value=VIEW_FOV;fovValue.textContent=VIEW_FOV+'°';}
+ syncNavigation();setInterval(syncNavigation,250);
  const heading=panel.querySelector('h2');heading.textContent='Color forecast';
  // Explanations stay available without displacing the sky or graph.
  const explanation=document.createElement('details');explanation.className='forecast-explanation';explanation.innerHTML='<summary>Curve legend & model details</summary>';
